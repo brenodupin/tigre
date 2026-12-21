@@ -60,7 +60,7 @@ In `clean` command, TIGRE optionally supports the use of a [GDT](https://github.
 
 **Optional Dependencies:**
 - [biopython](https://biopython.org) `(>=1.80)`
-- [gdt](https://github.com/brenodupin/gdt) `(>=1.0.1)`
+- [gdt](https://github.com/brenodupin/gdt) `(>=1.1.3)`
 
 ```bash
 # Basic installation
@@ -82,7 +82,7 @@ cd plants_mit
 # Run TIGRE pipeline
 tigre clean multiple -v --log tigre_clean.log --gdict plants_mit.gdict --tsv plants_mit.tsv
 tigre extract multiple -v --log tigre_extract.log --tsv plants_mit.tsv
-tigre getfasta multiple -v --log tigre_getfasta.log --tsv plants_mit.tsv --bedtools-compatible
+tigre getfasta multiple -v --log tigre_getfasta.log --tsv plants_mit.tsv
 ```
 
 Commands
@@ -184,6 +184,7 @@ TIGRE has extensive logging capabilities, allowing users to customize the verbos
 - `--log PATH`: Custom log file path.
 - `--no-log-file`: Disable file logging.
 - `--quiet`: Suppress console output.
+- `--no-banner`: Suppress the ASCII banner in output.
 
 #### Output Options
 - `--overwrite`: Overwrite existing output files. By default, TIGRE will not even execute if one of the output files already exists, to prevent accidental overwrites.
@@ -228,7 +229,8 @@ The `extract` command identifies and extracts intergenic regions (spaces between
 
 **Options:**
 - `--add-region`: Add region line to the output GFF3 file.
-- `--feature-type STR`: Feature type name for intergenic regions (default: `"intergenic_region"`).
+- `--feature-type STR`: Feature type name for intergenic regions (default: `"igr"`). Regions spanning the genome boundary in circular genomes get the suffix `_merged`.
+- `--include-zero-length`: Also report zero-length intergenic regions, i.e. junctions between directly adjacent features. See [PROCESSING.md](https://github.com/brenodupin/tigre/blob/master/PROCESSING.md#zero-length-intergenic-regions). Default: False.
 - `--overwrite`: Overwrite existing output files. By default, TIGRE will not even execute if one of the output files already exists, to prevent accidental overwrites.
 
 **Single Mode Options:**
@@ -240,7 +242,7 @@ The `extract` command identifies and extracts intergenic regions (spaces between
 - `--an-column STR`: Column name for accession numbers in TSV (default: `"AN"`).
 - `--workers INT`: Number of workers for parallel processing (default: `0`, which uses all available CPU cores).
 - `--gff-in-suffix STR`: Suffix for input GFF3 files (default: `"_clean"`).
-- `--gff-int-ext STR`: Extension for input GFF3 files (default: `".gff3"`).
+- `--gff-in-ext STR`: Extension for input GFF3 files (default: `".gff3"`).
 - `--gff-out-suffix STR`: Suffix for output GFF3 files (default: `"_intergenic"`).
 - `--gff-out-ext STR`: Extension for output GFF3 files (default: `".gff3"`).
 
@@ -257,7 +259,8 @@ TIGRE identifies and extracts intergenic regions (spaces between annotated featu
 - Requires [biopython](https://biopython.org) (`pip install tigre[bio]`)
 
 **Options:**
-- `--bedtools-compatible`: Use 0-based indexing in FASTA headers for bedtools compatibility
+- `--zero-based`: Append 0-based `start_0` and `end_0` coordinates to the FASTA headers. Affects headers only, not sequences. Default: False.
+- `--skip-region`: Skip features of type `region`. Default: False.
 - `--overwrite`: Overwrite existing output files. By default, TIGRE will not even execute if one of the output files already exists, to prevent accidental overwrites.
 
 **Single Mode Options:**
@@ -278,15 +281,27 @@ TIGRE identifies and extracts intergenic regions (spaces between annotated featu
 
 #### FASTA Header Format
 The FASTA headers are formatted as follows:
-`>type::seqid:start-end`
+`>ID seqid=<seqid> type=<type> start=<start> end=<end> length=<length>`
+
+For example:
+```
+>BK016277.1_igr_2 seqid=BK016277.1 type=igr start=7227 end=7598 length=372
+```
 
 Where:
-- `type`: Type of the feature (e.g., `intergenic_region`, `intergenic_region_merged`).
+- `ID`: `ID` attribute of the feature in the GFF3 file. Every feature must have one.
 - `seqid`: `seqid` column from the GFF3 file (mostly the accession number).
+- `type`: Type of the feature (e.g., `igr`, `igr_merged`).
 - `start`: Start position of the intergenic region (1-based index).
 - `end`: End position of the intergenic region (1-based index).
+- `length`: Length of the sequence in bp.
 
-By default, TIGRE uses 1-based indexing in sequence headers matching GFF3 conventions. When `--bedtools-compatible` is enabled, headers use 0-based indexing for seamless integration with bedtools workflows, while the actual sequences remain unchanged.
+`start` and `end` are always 1-based, matching GFF3 conventions. When `--zero-based` is enabled, 0-based, half-open coordinates (as used in BED files) are appended to the header as `start_0` and `end_0`, while the actual sequences remain unchanged:
+```
+>BK016277.1_igr_2 seqid=BK016277.1 type=igr start=7227 end=7598 length=372 start_0=7226 end_0=7598
+```
+
+Zero-length intergenic regions (see `--include-zero-length` in [`tigre extract`](#tigre-extract)) have no sequence and are skipped.
 
 ### `tigre combine`
 
@@ -329,7 +344,7 @@ TIGRE can be used to extract intronic regions by iterating through tigre `clean`
 
 2. **Combine GFF3 Files**: use `tigre combine` to merge the original GFF3 files with their corresponding "intergenic" GFF3 files (from step 1). The combined files contain the original annotated genome features (e.g., CDS, gene, tRNA, etc) and the newly extracted intergenic regions.
 
-3. **Extract Intronic Regions**: run `tigre clean` and `tigre extract` again, while keeping only `region`, `exon`, `CDS`, `intergenic_regions` and `intergenic_regions_merged` feature types (defined in --query-string). This "workaround" extracts the intronic regions from the combined GFF3 file.
+3. **Extract Intronic Regions**: run `tigre clean` and `tigre extract` again, while keeping only `region`, `exon`, `CDS`, `igr` and `igr_merged` feature types (defined in --query-string). This "workaround" extracts the intronic regions from the combined GFF3 file.
 
 
 Below you can find a step-by-step example of this advanced usage of TIGRE. The example input GFF3 files are stored in the `advanced_usage` folder in the examples directory. These genomes already contain annotated introns, so these annotations will serve as benchmark to showcase our process.
@@ -349,10 +364,13 @@ Now, combine the original GFF3 files with the newly created intergenic GFF3 file
 tigre combine multiple -v --log tigre_combine.log --tsv plants_introns.tsv --gff-in-suffix-1 "" --gff-in-suffix-2 "_intergenic" --gff-out-suffix "_combined"
 ```
 
-Create a special 'clean' version of the genomes of interest. To extract the introns (and nothing else), filter the genomic features to keep only `region`, `exon`, `CDS`, `intergenic_regions` and `intergenic_regions_merged` types. The `--query-string` argument should be set accordingly (see command below; note that `genes` are not included in query string). The input files have the suffix `_combined`, and the output files will have the suffix `_clean_to_introns`. Deploy `--extended-filtering` to remove all ORFs and their associated features.
+Create a special 'clean' version of the genomes of interest. To extract the introns (and nothing else), filter the genomic features to keep only `region`, `exon`, `CDS`, `igr` and `igr_merged` types. The `--query-string` argument should be set accordingly (see command below; note that `genes` are not included in query string). The input files have the suffix `_combined`, and the output files will have the suffix `_clean_to_introns`. Deploy `--extended-filtering` to remove all ORFs and their associated features.
+
+> [!IMPORTANT]
+> The intergenic feature types in `--query-string` must match the ones in your files. Files created with TIGRE v2.0.4 or earlier use `intergenic_region` and `intergenic_region_merged`. If the names do not match, the intergenic regions are filtered out without a warning and the extracted introns will be wrong.
 
 ```bash
-tigre clean multiple -v --log tigre_clean_to_introns.log --tsv plants_introns.tsv --query-string "type in ('region', 'exon', 'CDS', 'intergenic_region', 'intergenic_region_merged')" --gff-in-suffix "_combined" --gff-out-suffix "_clean_to_introns" --extended-filtering
+tigre clean multiple -v --log tigre_clean_to_introns.log --tsv plants_introns.tsv --query-string "type in ('region', 'exon', 'CDS', 'igr', 'igr_merged')" --gff-in-suffix "_combined" --gff-out-suffix "_clean_to_introns" --extended-filtering
 ```
 
 Finally, extract the intronic regions from the `_clean_to_introns` files. The output files will have the suffix `_intronic`.

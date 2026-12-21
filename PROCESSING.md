@@ -61,7 +61,7 @@ The figure illustrates three hypothetical overlapping feature scenarios and how 
 `tigre extract` is the command that extracts intergenic regions from the GFF3 file, using the annotations processed by `tigre clean`.
 
 > [!NOTE]
-> We always refer an interving region as "intergenic region", but the user can customize the feature type used to represent these regions in the output by providing a value for the flag `--feature-type` (default as `intergenic_region`).
+> We always refer an interving region as "intergenic region", but the user can customize the feature type used to represent these regions in the output by providing a value for the flag `--feature-type` (default as `igr`).
 
 `tigre extract` expects GFF3 files containing fully independent features, meaning that overlapping and boundary-spanning features have been resolved. All features are sorted by their start coordinate and their attributes are standardized using the format `name=value;source=value;` (for `overlapping_feature_set`, we expect `name_left=value;source_left=value;name_right=value;source_right=value;`).
 
@@ -71,6 +71,17 @@ The core algorithm identifies intervals between consecutive features and creates
 Each intergenic region captures information about its flanking features in its attributes:
 - `name_up` and `source_up`: Identifying information from the upstream flanking feature.
 - `name_dw` and `source_dw`: Identifying information from the downstream flanking feature.
+
+## Zero-length intergenic regions
+By default, two directly adjacent features (e.g., one ending at position 100 and the next starting at position 101) produce no intergenic region. With `--include-zero-length`, `tigre extract` also reports these junctions:
+
+ - They have the same feature type and attributes as any other intergenic region, with `start = end + 1` (`start=101` and `end=100` in the example above), so `end - start + 1` gives a length of 0.
+ - In circular genomes, a junction located exactly at the genome boundary is also reported, with `_merged` appended to its feature type. Fragments of the same boundary-spanning feature are not reported as a junction.
+ - Overlapping features are merged by `tigre clean`, so they never produce a zero-length intergenic region.
+ - `tigre getfasta` skips them, as they have no sequence.
+
+> [!NOTE]
+> The GFF3 specification requires `start <= end`, so other tools may reject files created with `--include-zero-length`.
 
 ## Genome boundary handling
 `tigre extract` handles genome boundary with special logic to ensure that intergenic regions, and their corresponding flanking features, at the start and end of the genome are correctly identified, especially for circular genomes.
@@ -105,7 +116,7 @@ The merging logic recognizes that in circular genomes, the space at the end of t
 
 Figure: Intergenic region extraction scenarios in circular genomes using `tigre extract`.
 A simplified (circular-mapping) mitochondrial genome is shown on the left. The inset depicts the genome boundary delimited by MIT-ATP6 and MIT-RPL16 in different configurations. The linear representations (a-d) illustrate different extraction scenarios:
- - a. Boundary merging scenario: When both start and end boundary regions would be created (first gene starts after coordinate 1 AND last gene ends before genome end), a single merged intergenic region is created that spans across the genome boundary. The region is annotated as intergenic_region_merged with `name_up`/`source_up` from the last feature (ATP6) and `name_dw`/`source_dw` from the first feature (RPL16).
+ - a. Boundary merging scenario: When both start and end boundary regions would be created (first gene starts after coordinate 1 AND last gene ends before genome end), a single merged intergenic region is created that spans across the genome boundary. The region is annotated as `igr_merged` with `name_up`/`source_up` from the last feature (ATP6) and `name_dw`/`source_dw` from the first feature (RPL16).
  - b. End boundary region: Intergenic region created from the last gene to the genome end, when the last gene does not end right at the genome end. For circular genomes, `name_dw`/`source_dw` is derived from the first feature (RPL16).
  - c. Start boundary region: Intergenic region created from position 1 to the start of the first feature, when the first gene does not start at coordinate 1. For circular genomes, `name_up`/`source_up` is derived from the last feature (ATP6).
  - d. Boundary-spanning feature handling: Shows how features that cross the genome boundary are split into fragments in `tigre clean` (with `_fragment` appended to their type). In this case the nth intergenic region's `name_dw`/`source_dw` and the first intergenic region's `name_up`/`source_up` are derived from the fragments (and therefore the original annotation) of MIT-ATP6.
@@ -113,7 +124,7 @@ A simplified (circular-mapping) mitochondrial genome is shown on the left. The i
 ## Output structure
 Each extracted intergenic region follows standard GFF3 format with:
 
- - Feature type: `intergenic_region` as default (customizable), or `intergenic_region_merged` for boundary-spanning regions in circular genomes.
+ - Feature type: `igr` as default (customizable), or `igr_merged` for boundary-spanning regions in circular genomes.
  - Strand: Always `+` since intergenic regions are not strand-specific. The strandedness of the flanking features is stored in the attributes of the corresponding intergenic region (in the fields `source_up` and `source_dw`).
  - Attributes: Include upstream and downstream feature information as described above, plus a unique ID in the format `{seqid}_{feature_type}_{counter}`.
 
@@ -129,7 +140,7 @@ By iterating through `tigre clean` and `tigre extract`, one can remove potential
 The process begins with the standard approach of TIGRE to extract all intergenic regions from the original genome annotations:
 
 1. **Clean the input**: `tigre clean` processes the original GFF3 files to resolve overlaps and boundary-spanning features.
-2. **Extract intergenic regions**: `tigre extract` identifies all "gaps" between annotated features and creates `intergenic_region` annotations.
+2. **Extract intergenic regions**: `tigre extract` identifies all "gaps" between annotated features and creates `igr` annotations.
 
 At this stage, the extracted regions represent true intergenic spaces - areas between genes where no annotation previously existed. Note that, prior to extracting the intergenic regions, the user has the flexibility to keep (or remove) ORFs that are oftentimes annotated in these intergenic regions (see Options under `tigre clean` in [README](README.md#tigre-clean)). 
 
@@ -147,7 +158,7 @@ The combined files undergo a second round of processing with a strategic feature
 1. **Selective cleaning**: `tigre clean` processes the combined files, but with an important modification - the `--query-string` parameter is used to retain only specific feature types:
    - `region`: Genome sequence boundaries.
    - `exon` and `CDS`: Protein-coding sequences within genes.
-   - `intergenic_region` and `intergenic_region_merged`: Previously identified intergenic spaces.
+   - `igr` and `igr_merged`: Previously identified intergenic spaces.
 
    Importantly, gene annotations are **excluded** from this filtering step.
 
